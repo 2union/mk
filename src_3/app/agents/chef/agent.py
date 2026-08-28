@@ -1,0 +1,78 @@
+from ag2 import AgentReply
+
+from app.agents.builder import build_agent
+from app.storage.profile_store import ProfileStore
+
+
+LOAD_USER_PROMPT = "О пользователе известны следующие данные:\n {user} " \
+    "\nИзучи их и поприветсвуй этого пользователя как буд-то он только что подключился к беседе, " \
+    "предложи приготовить что-нибудь согласно его профилю."
+
+class ChefAgent:
+    def __init__(self, profile_store: ProfileStore, user_id: str = "default_user") -> None:
+        self.profile_store = profile_store
+        self.user_id = user_id
+        self.agent = build_agent(
+            agent_name="chef"
+        )
+        self.request = self.agent
+        self.messages = []
+
+    async def ask(self, message: str) -> str | None:
+        self.messages.append(
+            {
+                "role": "user",
+                "content": message,
+            }
+        )
+
+        request = await self.request.ask(message)
+        self.request = request
+
+        if request.body is None:
+            self.messages.pop()
+
+        self.messages.append(
+            {
+                "role": "chef",
+                "content": request.body,
+            }
+        )
+
+        return request.body
+
+    async def clear(self) -> None:
+        self.messages = []
+        print("Кулинарный контекст очищен.")
+
+    async def add_user_context(self) -> str:
+        prof = await self.profile_store.load_profile_md(self.user_id)
+        response = await self.agent.ask(LOAD_USER_PROMPT.format(user=prof))
+        self.request = response
+        return response.body if response.body else ""
+
+    async def chat(self) -> None:
+        print("ИИ-шеф-повар загружает необходимую информацию...")
+        print(await self.add_user_context())
+        print("Команды: /exit — выход, /clear — очистить контекст")
+        print()
+
+        while True:
+            user_input = input("Вы: ").strip()
+
+            if not user_input:
+                continue
+
+            if user_input == "/exit":
+                print("До свидания!")
+                break
+
+            if user_input == "/clear":
+                await self.clear()
+                continue
+
+            chef_reply = await self.ask(user_input)
+
+            print()
+            print(f"Шеф: {chef_reply}")
+            print()
